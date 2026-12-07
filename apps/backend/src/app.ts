@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
@@ -20,6 +21,15 @@ import { registerVideoRoutes } from "./routes/videos.js";
 import { getSetting } from "./services/siteSettings.js";
 import { forbidden, registerErrorHandler } from "./utils/errors.js";
 import { ensureStorageDirs } from "./utils/media.js";
+
+async function readFrontendIndex(): Promise<string | null> {
+  const root = env.FRONTEND_DIST ? path.resolve(env.FRONTEND_DIST) : path.resolve(process.cwd(), "apps/frontend/dist");
+  try {
+    return await fs.readFile(path.join(root, "index.html"), "utf8");
+  } catch {
+    return null;
+  }
+}
 
 export async function buildApp() {
   await ensureStorageDirs();
@@ -66,6 +76,30 @@ export async function buildApp() {
     decorateReply: false
   });
 
+  const frontendDist = env.FRONTEND_DIST ? path.resolve(env.FRONTEND_DIST) : path.resolve(process.cwd(), "apps/frontend/dist");
+  const frontendIndex = await readFrontendIndex();
+  if (frontendIndex) {
+    await app.register(fastifyStatic, {
+      root: frontendDist,
+      prefix: "/",
+      decorateReply: false,
+      wildcard: false
+    });
+    app.setNotFoundHandler(async (request, reply) => {
+      const pathOnly = request.url.split("?")[0] ?? request.url;
+      const isDocumentRequest =
+        (request.method === "GET" || request.method === "HEAD") &&
+        !pathOnly.startsWith("/api/") &&
+        !pathOnly.startsWith("/media/") &&
+        !pathOnly.startsWith("/health") &&
+        !/\.[a-z0-9]+$/i.test(pathOnly);
+      if (isDocumentRequest) {
+        return reply.status(200).header("cache-control", "no-cache").type("text/html; charset=utf-8").send(frontendIndex);
+      }
+      return reply.status(404).send({ error: "NotFound", message: "Not found." });
+    });
+  }
+
   registerCsrf(app);
 
   app.addHook("preHandler", optionalAuth);
@@ -90,6 +124,11 @@ export async function buildApp() {
   });
 
   app.get("/health", async () => ({
+    ok: true,
+    service: "backend"
+  }));
+
+  app.get("/healthz", async () => ({
     ok: true,
     service: "backend"
   }));

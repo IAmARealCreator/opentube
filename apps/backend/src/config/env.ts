@@ -18,6 +18,7 @@ const envSchema = z.object({
   SESSION_COOKIE_NAME: z.string().min(1).default("ot_session"),
   VIEW_HASH_SECRET: z.string().min(16),
   STORAGE_ROOT: z.string().min(1).default("./storage"),
+  FRONTEND_DIST: z.string().optional(),
   MAX_UPLOAD_BYTES: z.coerce.number().int().min(1024 * 1024).default(512 * 1024 * 1024),
   OPENTUBE_ADMIN_USERNAME: z.string().optional(),
   OPENTUBE_ADMIN_EMAIL: z.string().optional(),
