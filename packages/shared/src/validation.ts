@@ -86,7 +86,7 @@ export const adminUserPatchSchema = z.object({
   isVerified: z.boolean().optional()
 });
 
-export const adminSettingsPatchSchema = z.record(z.unknown());
+export const adminSettingsPatchSchema = z.record(z.string(), z.unknown());
 
 export const searchQuerySchema = paginationSchema.extend({
   q: z.string().trim().max(120).default(""),
