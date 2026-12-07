@@ -66,8 +66,13 @@ else
 fi
 
 if [ -z "${REDIS_URL:-}" ]; then
+  REDIS_SERVER="$(command -v redis-server || command -v valkey-server || true)"
+  if [ -z "$REDIS_SERVER" ]; then
+    log "no redis-server binary found"
+    exit 1
+  fi
   log "starting embedded Redis on 127.0.0.1:6379"
-  redis-server \
+  "$REDIS_SERVER" \
     --bind 127.0.0.1 \
     --port 6379 \
     --dir "$DATA_DIR" \
