@@ -31,11 +31,13 @@ WORKDIR /app
 COPY --from=build /app ./
 COPY deploy/entrypoint.sh /app/deploy/entrypoint.sh
 RUN chmod +x /app/deploy/entrypoint.sh && \
+    addgroup -g 10001 appjet && \
+    adduser -u 10001 -G appjet -D -s /bin/sh -h /home/appjet appjet && \
     mkdir -p /app/data /app/data/storage /home/appjet && \
     chown -R 10001:10001 /app/data /home/appjet /app/deploy
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOME=/home/appjet
 EXPOSE 3000
-USER 10001:10001
+USER appjet
 CMD ["sh", "/app/deploy/entrypoint.sh"]
