@@ -18,10 +18,5 @@
     "db:generate": "npm --workspace apps/backend run prisma:generate",
     "seed:demo": "npm --workspace apps/backend run seed:demo"
   },
-  "overrides": {
-    "fast-uri": "^3.1.6",
-    "minimatch": {
-      "brace-expansion": "^5.0.11"
-    }
-  }
+  "overrides": {}
 }
