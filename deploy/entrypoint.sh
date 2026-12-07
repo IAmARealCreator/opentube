@@ -42,21 +42,61 @@ pg_tool() {
   return 1
 }
 
+PG_PID=""
+
 if [ -z "${DATABASE_URL:-}" ]; then
   PGDATA_DIR="$DATA_DIR/pgdata"
+  SOCKET_DIR="$DATA_DIR/pgsock"
   INITDB="$(pg_tool initdb)" || { log "postgres initdb binary not found"; exit 1; }
-  PG_CTL="$(pg_tool pg_ctl)" || { log "postgres pg_ctl binary not found"; exit 1; }
+  POSTGRES_BIN="$(pg_tool postgres)" || { log "postgres server binary not found"; exit 1; }
+  PG_ISREADY="$(pg_tool pg_isready)" || { log "postgres pg_isready binary not found"; exit 1; }
+
+  mkdir -p "$PGDATA_DIR" "$SOCKET_DIR"
 
   if [ ! -s "$PGDATA_DIR/PG_VERSION" ]; then
     log "initialising embedded PostgreSQL cluster in $PGDATA_DIR"
-    mkdir -p "$PGDATA_DIR"
-    "$INITDB" -D "$PGDATA_DIR" -U opentube --auth=trust --encoding=UTF8 --locale=C >/dev/null
+    if ! "$INITDB" -D "$PGDATA_DIR" -U opentube --auth=trust --encoding=UTF8 --locale=C \
+         >"$DATA_DIR/initdb.log" 2>&1; then
+      log "initdb failed"
+      tail -n 40 "$DATA_DIR/initdb.log" 2>/dev/null || true
+      exit 1
+    fi
   fi
 
   log "starting embedded PostgreSQL on 127.0.0.1:5432"
-  "$PG_CTL" -D "$PGDATA_DIR" -l "$DATA_DIR/postgres.log" -w -t 60 \
-    -o "-c listen_addresses=127.0.0.1 -c port=5432 -c shared_buffers=64MB -c max_connections=25 -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c log_min_messages=WARNING" \
-    start
+  "$POSTGRES_BIN" -D "$PGDATA_DIR" \
+    -c listen_addresses=127.0.0.1 \
+    -c port=5432 \
+    -c unix_socket_directories="$SOCKET_DIR" \
+    -c shared_buffers=64MB \
+    -c max_connections=25 \
+    -c fsync=off \
+    -c synchronous_commit=off \
+    -c full_page_writes=off \
+    -c log_min_messages=WARNING \
+    >>"$DATA_DIR/postgres.log" 2>&1 &
+  PG_PID=$!
+
+  ready=0
+  tries=0
+  while [ "$tries" -lt 60 ]; do
+    if ! kill -0 "$PG_PID" 2>/dev/null; then
+      break
+    fi
+    if "$PG_ISREADY" -h 127.0.0.1 -p 5432 -q >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    tries=$((tries + 1))
+    sleep 1
+  done
+
+  if [ "$ready" -ne 1 ]; then
+    log "embedded PostgreSQL failed to start"
+    tail -n 40 "$DATA_DIR/postgres.log" 2>/dev/null || true
+    exit 1
+  fi
+  log "embedded PostgreSQL is accepting connections"
 
   CREATEDB="$(pg_tool createdb)" || { log "postgres createdb binary not found"; exit 1; }
   "$CREATEDB" -h 127.0.0.1 -p 5432 -U opentube opentube >/dev/null 2>&1 || true
@@ -111,6 +151,9 @@ BACKEND_PID=$!
 shutdown() {
   log "shutting down"
   kill -TERM "$BACKEND_PID" "$WORKER_PID" 2>/dev/null || true
+  if [ -n "$PG_PID" ]; then
+    kill -TERM "$PG_PID" 2>/dev/null || true
+  fi
   wait 2>/dev/null || true
   exit 0
 }
